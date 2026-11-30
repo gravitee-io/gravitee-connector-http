@@ -1,3 +1,10 @@
+## [5.0.13](https://github.com/gravitee-io/gravitee-connector-http/compare/5.0.12...5.0.13) (2026-11-30)
+
+
+### Bug Fixes
+
+* end the upstream span when canceled before the request is sent ([6568b22](https://github.com/gravitee-io/gravitee-connector-http/commit/6568b22dbedec3b9cfaf133b7b64da00b6752e1b))
+
 ## [5.0.12](https://github.com/gravitee-io/gravitee-connector-http/compare/5.0.11...5.0.12) (2026-10-12)
 
 

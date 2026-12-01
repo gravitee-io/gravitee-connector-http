@@ -52,8 +52,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Guards the shared-client workaround of {@link AbstractHttpConnector}: the clients of a stopped connector must leave the
- * close future of the event loop contexts that created them, once their connections are closed.
+ * The clients of a stopped {@link AbstractHttpConnector} must leave the close future of the event loop contexts that
+ * created them, once their connections are closed (Vert.x 5.0 kept them registered after {@code close()}).
  */
 class AbstractHttpConnectorClientRetentionTest {
 
@@ -171,8 +171,8 @@ class AbstractHttpConnectorClientRetentionTest {
             return map == null ? 0 : map.size();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the leak is fixed. " +
-                    "Re-check how closed clients are tracked before touching the shared-client workaround.",
+                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the clients are released. " +
+                    "Re-check how closed clients are tracked.",
                 e
             );
         }

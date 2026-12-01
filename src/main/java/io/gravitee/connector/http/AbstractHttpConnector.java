@@ -63,7 +63,6 @@ import java.util.Map;
 import java.util.StringJoiner;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
 
 /**
@@ -85,8 +84,6 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
 
     protected final E endpoint;
     private final Configuration configuration;
-
-    private static final AtomicLong CLIENT_IDS = new AtomicLong();
 
     // Written once in doStart(), read from every event loop that serves a request.
     private volatile HttpClientOptions httpClientOptions;
@@ -193,36 +190,16 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
     }
 
     /**
-     * Creates the HTTP client of the current event loop as a Vert.x shared client under its own name, so that it never
-     * shares a pool with another client.
-     * <p>
-     * Vert.x 5.0 keeps a non-shared client registered on the close future of the context that created it even after
-     * {@code close()}, so the clients of every redeployed endpoint pile up until the node stops. A shared client is
-     * registered through a nested close future that unregisters itself on close. Options that already ask for sharing are
-     * left untouched.
-     * <p>
-     * Fixed upstream in Vert.x 5.2: create plain clients from the options again when upgrading, here and in
-     * {@link #newWebSocketClient()}.
+     * Creates the HTTP client of the current event loop. Since Vert.x 5.2 a closed client leaves the close future of the
+     * context that created it, so the clients of a redeployed endpoint no longer pile up.
      */
     private HttpClient newHttpClient() {
-        HttpClientOptions options = new HttpClientOptions(httpClientOptions);
-        if (!options.isShared()) {
-            options.setShared(true).setName(uniqueClientName());
-        }
-        return Vertx.currentContext().owner().createHttpClient(options, poolOptions);
+        return Vertx.currentContext().owner().createHttpClient(httpClientOptions, poolOptions);
     }
 
-    /** Same workaround as {@link #newHttpClient()}, for the WebSocket client of the current event loop. */
+    /** Same as {@link #newHttpClient()}, for the WebSocket client of the current event loop. */
     private WebSocketClient newWebSocketClient() {
-        WebSocketClientOptions options = new WebSocketClientOptions(webSocketOptions);
-        if (!options.isShared()) {
-            options.setShared(true).setName(uniqueClientName());
-        }
-        return Vertx.currentContext().owner().createWebSocketClient(options);
-    }
-
-    private String uniqueClientName() {
-        return "connector-http-" + endpoint.name() + "-" + CLIENT_IDS.incrementAndGet();
+        return Vertx.currentContext().owner().createWebSocketClient(webSocketOptions);
     }
 
     /**
@@ -269,8 +246,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
     }
 
     /**
-     * The options every HTTP client of this connector is created from. Unless they ask for sharing, each client created
-     * from them is turned into a uniquely named Vert.x shared client: see {@link #newHttpClient()}.
+     * The options every HTTP client of this connector is created from: see {@link #newHttpClient()}.
      */
     protected HttpClientOptions createHttpClientOptions() throws EndpointException {
         HttpClientOptions options = new HttpClientOptions();

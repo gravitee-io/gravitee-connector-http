@@ -44,12 +44,12 @@ public class DummyHttpClientRequest implements HttpClientRequest {
 
     public DummyHttpClientRequest() {
         this.headers = HttpHeaders.headers();
-        this.connection = new ThrowingOnGoAwayHttpConnection();
+        this.connection = ThrowingOnGoAwayHttpConnection.create();
     }
 
     public DummyHttpClientRequest(RequestOptions options) {
         this.headers = HttpHeaders.headers().addAll(options.getHeaders());
-        this.connection = new ThrowingOnGoAwayHttpConnection();
+        this.connection = ThrowingOnGoAwayHttpConnection.create();
     }
 
     @Override
@@ -280,6 +280,23 @@ public class DummyHttpClientRequest implements HttpClientRequest {
     @Override
     public Future<Void> reset(long code, Throwable cause) {
         return Future.succeededFuture();
+    }
+
+    // The methods below carry no @Override: abstract since Vert.x 5.2, absent from 5.0.
+    public Future<Boolean> cancel() {
+        return Future.succeededFuture(true);
+    }
+
+    public HostAndPort authority() {
+        return null;
+    }
+
+    public int maxRedirectBufferSize() {
+        return 0;
+    }
+
+    public HttpClientRequest maxRedirectBufferSize(int maxRedirectBufferSize) {
+        return this;
     }
 
     @Override

@@ -15,27 +15,30 @@
  */
 package io.gravitee.connector.http.stub;
 
-import io.vertx.core.Future;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mock;
+
 import io.vertx.core.Handler;
 import io.vertx.core.buffer.Buffer;
-import io.vertx.core.http.GoAway;
-import io.vertx.core.http.Http2Settings;
 import io.vertx.core.http.HttpConnection;
-import io.vertx.core.net.SocketAddress;
-import java.security.cert.Certificate;
-import java.util.List;
-import java.util.concurrent.TimeUnit;
-import javax.net.ssl.SSLPeerUnverifiedException;
-import javax.net.ssl.SSLSession;
-import org.jspecify.annotations.Nullable;
 
 /**
+ * {@link HttpConnection} whose {@code goAway} fails through the registered exception handler.
+ * <p>
+ * Abstract and instantiated through {@link #create()} so that it only implements what the tests use: the
+ * {@link HttpConnection} contract changes between Vert.x 5.0 and 5.2 (settings types, {@code protocolVersion()},
+ * {@code shutdown(Duration)}), and the other methods are answered by Mockito.
+ *
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
  * @author GraviteeSource Team
  */
-public class ThrowingOnGoAwayHttpConnection implements HttpConnection {
+public abstract class ThrowingOnGoAwayHttpConnection implements HttpConnection {
 
     private Handler<Throwable> handler;
+
+    public static HttpConnection create() {
+        return mock(ThrowingOnGoAwayHttpConnection.class, CALLS_REAL_METHODS);
+    }
 
     @Override
     public HttpConnection goAway(long errorCode, int lastStreamId, Buffer debugData) {
@@ -44,103 +47,8 @@ public class ThrowingOnGoAwayHttpConnection implements HttpConnection {
     }
 
     @Override
-    public HttpConnection goAwayHandler(@Nullable Handler<GoAway> handler) {
-        return this;
-    }
-
-    @Override
-    public HttpConnection shutdownHandler(@Nullable Handler<Void> handler) {
-        return this;
-    }
-
-    @Override
-    public Future<Void> shutdown(final long timeout, final TimeUnit unit) {
-        return Future.succeededFuture();
-    }
-
-    @Override
-    public HttpConnection closeHandler(Handler<Void> handler) {
-        return this;
-    }
-
-    @Override
-    public Future<Void> close() {
-        return Future.succeededFuture();
-    }
-
-    @Override
-    public Http2Settings settings() {
-        return null;
-    }
-
-    @Override
-    public Future<Void> updateSettings(Http2Settings settings) {
-        return Future.succeededFuture();
-    }
-
-    @Override
-    public Http2Settings remoteSettings() {
-        return null;
-    }
-
-    @Override
-    public HttpConnection remoteSettingsHandler(Handler<Http2Settings> handler) {
-        return this;
-    }
-
-    @Override
-    public Future<Buffer> ping(Buffer data) {
-        return Future.succeededFuture();
-    }
-
-    @Override
-    public HttpConnection pingHandler(@Nullable Handler<Buffer> handler) {
-        return this;
-    }
-
-    @Override
     public HttpConnection exceptionHandler(Handler<Throwable> handler) {
         this.handler = handler;
         return this;
-    }
-
-    @Override
-    public SocketAddress remoteAddress() {
-        return null;
-    }
-
-    @Override
-    public SocketAddress remoteAddress(boolean real) {
-        return null;
-    }
-
-    @Override
-    public SocketAddress localAddress() {
-        return null;
-    }
-
-    @Override
-    public SocketAddress localAddress(boolean real) {
-        return null;
-    }
-
-    @Override
-    public boolean isSsl() {
-        return false;
-    }
-
-    @Override
-    public SSLSession sslSession() {
-        return null;
-    }
-
-    @Override
-    public List<Certificate> peerCertificates() throws SSLPeerUnverifiedException {
-        return null;
-    }
-
-    @Override
-    public String indicatedServerName() {
-        return null;
     }
 }

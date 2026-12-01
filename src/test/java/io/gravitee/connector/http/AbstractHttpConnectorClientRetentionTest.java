@@ -32,7 +32,6 @@ import io.vertx.core.Future;
 import io.vertx.core.Promise;
 import io.vertx.core.Vertx;
 import io.vertx.core.http.HttpClient;
-import io.vertx.core.http.HttpClientOptions;
 import io.vertx.core.http.HttpClientRequest;
 import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpMethod;
@@ -53,8 +52,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 /**
- * Guards the shared-client workaround of {@link AbstractHttpConnector}: the clients of a stopped connector must leave the
- * close future of the event loop contexts that created them, once their connections are closed.
+ * The clients of a stopped {@link AbstractHttpConnector} must leave the close future of the event loop contexts that
+ * created them, once their connections are closed (Vert.x 5.0 kept them registered after {@code close()}).
  */
 class AbstractHttpConnectorClientRetentionTest {
 
@@ -129,22 +128,6 @@ class AbstractHttpConnectorClientRetentionTest {
         }
     }
 
-    @Test
-    void should_still_leak_when_the_client_comes_straight_from_vertx() throws Exception {
-        // This watches the Vert.x version this module is built against (vertx.version in the pom), not the one APIM
-        // ships: when it starts failing, remove the workaround here and bump the gateway, not the other way around.
-        Context eventLoop = eventLoops.get(0);
-        int before = retained(closeFuture(eventLoop));
-
-        for (int i = 0; i < REDEPLOYS; i++) {
-            onContext(eventLoop, () -> vertx.createHttpClient(new HttpClientOptions()).close()).await(10, TimeUnit.SECONDS);
-        }
-
-        assertThat(retained(closeFuture(eventLoop)) - before)
-            .as("Vert.x no longer leaks closed clients: remove the shared-client workaround of AbstractHttpConnector and this test")
-            .isEqualTo(REDEPLOYS);
-    }
-
     private Future<Void> serveHttpAndWebSocket(TestConnector connector) {
         connector.request(null, connector.httpRequest, connection -> {});
         connector.request(null, connector.webSocketRequest, connection -> {});
@@ -188,8 +171,8 @@ class AbstractHttpConnectorClientRetentionTest {
             return map == null ? 0 : map.size();
         } catch (ReflectiveOperationException e) {
             throw new IllegalStateException(
-                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the leak is fixed. " +
-                    "Re-check how closed clients are tracked before touching the shared-client workaround.",
+                "CloseFuture.children is gone: Vert.x internals changed, this does not mean the clients are released. " +
+                    "Re-check how closed clients are tracked.",
                 e
             );
         }

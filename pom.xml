@@ -35,7 +35,9 @@
 
     <properties>
         <gravitee-apim.version>4.14.10</gravitee-apim.version>
-        <vertx.version>5.0.9</vertx.version>
+        <!-- gravitee-bom / gravitee-node 10 (Vert.x 5.2, Spring 7.1), imported ahead of the APIM BOM which still brings 9 -->
+        <gravitee-bom.version>10.0.0-alpha.2</gravitee-bom.version>
+        <gravitee-node.version>10.0.0-alpha.1</gravitee-node.version>
 
         <!-- Property used by the publication job in CI-->
         <publish-folder-path>graviteeio-apim/plugins/connectors</publish-folder-path>
@@ -43,6 +45,20 @@
 
     <dependencyManagement>
         <dependencies>
+            <dependency>
+                <groupId>io.gravitee</groupId>
+                <artifactId>gravitee-bom</artifactId>
+                <version>${gravitee-bom.version}</version>
+                <scope>import</scope>
+                <type>pom</type>
+            </dependency>
+            <dependency>
+                <groupId>io.gravitee.node</groupId>
+                <artifactId>gravitee-node</artifactId>
+                <version>${gravitee-node.version}</version>
+                <scope>import</scope>
+                <type>pom</type>
+            </dependency>
             <!-- Import bom to properly inherit all dependencies -->
             <dependency>
                 <groupId>io.gravitee.apim</groupId>
@@ -94,7 +110,6 @@
         <dependency>
             <groupId>io.vertx</groupId>
             <artifactId>vertx-core</artifactId>
-            <version>${vertx.version}</version>
             <scope>provided</scope>
         </dependency>
 

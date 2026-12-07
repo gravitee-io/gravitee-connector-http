@@ -162,7 +162,7 @@ final class CloseRecoveryDrain {
             LOGGER.warn(
                 "Ending upstream response for request {} {} after {} - {} of the {} declared bytes reached the downstream, so the response body is truncated",
                 clientRequest.getMethod(),
-                clientRequest.absoluteURI(),
+                LoggableUri.of(clientRequest.absoluteURI()),
                 gaveUpAfter,
                 deliveredByteCount,
                 declaredContentLength
@@ -171,7 +171,7 @@ final class CloseRecoveryDrain {
             LOGGER.debug(
                 "Ending upstream response for request {} {} after {} - {} bytes reached the downstream, and the upstream declared no length to check that against",
                 clientRequest.getMethod(),
-                clientRequest.absoluteURI(),
+                LoggableUri.of(clientRequest.absoluteURI()),
                 gaveUpAfter,
                 deliveredByteCount
             );

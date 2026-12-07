@@ -31,6 +31,10 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.connector.api.Response;
@@ -61,6 +65,7 @@ import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpClosedException;
 import io.vertx.core.http.HttpVersion;
 import io.vertx.core.http.StreamResetException;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import java.io.IOException;
 import java.net.ServerSocket;
 import java.util.ArrayList;
@@ -86,6 +91,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
@@ -109,6 +115,11 @@ public class HttpConnectionTest {
     private static final String TEXT_EVENT_STREAM = "text/event-stream";
     private static final String DECLARED_BODY = "12345";
     private static final String UPSTREAM_FAILURE_MESSAGE = "upstream request failed";
+    private static final String BACKEND_SECRET = "s3cr3t-api-key";
+    private static final String BACKEND_URI_WITH_SECRET = "https://backend.example.com/orders?api-key=" + BACKEND_SECRET;
+    private static final String MASKED_BACKEND_URI = "https://backend.example.com/orders?api-key=***";
+    private static final String TIMEOUT_MESSAGE_WITH_SECRET =
+        "The timeout period of 10000ms has been exceeded while executing GET /orders?api-key=" + BACKEND_SECRET + " for server h:443";
 
     private static final long CLOSED_RESPONSE_DRAIN_MAX_BUDGET_MS = CloseRecoveryDrain.DrainTimings.DEFAULT.maxBudgetMs();
     private static final long SHORT_DRAIN_MAX_PAUSE_MS = 200;
@@ -435,6 +446,62 @@ public class HttpConnectionTest {
         chunkHandler.handle(Buffer.buffer("delivered"));
 
         assertThat(deliveredBody.toString()).isEqualTo("delivered");
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_backend_uri_when_logging_an_upstream_response_failure() {
+        doReturn(BACKEND_URI_WITH_SECRET).when(httpClientRequest).absoluteURI();
+        var clientResponse = givenMockedUpstreamResponse();
+        whenUpstreamResponseIsHandled(clientResponse, new AtomicInteger(), new AtomicInteger());
+
+        var logged = logsOf(HttpConnection.class, () ->
+            captureExceptionHandler(clientResponse).handle(new RuntimeException("unparsable upstream response framing"))
+        );
+
+        assertThat(logged)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains(MASKED_BACKEND_URI)
+            .doesNotContain(BACKEND_SECRET);
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_request_target_when_logging_an_upstream_response_timeout() {
+        doReturn(BACKEND_URI_WITH_SECRET).when(httpClientRequest).absoluteURI();
+        var clientResponse = givenMockedUpstreamResponse();
+        whenUpstreamResponseIsHandled(clientResponse, new AtomicInteger(), new AtomicInteger());
+
+        var logged = logsOf(HttpConnection.class, () ->
+            captureExceptionHandler(clientResponse).handle(new NoStackTraceTimeoutException(TIMEOUT_MESSAGE_WITH_SECRET))
+        );
+
+        assertThat(logged)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.getFormattedMessage()).contains("GET /orders?api-key=*** for server h:443").doesNotContain(BACKEND_SECRET);
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_backend_uri_when_logging_a_discarded_upstream_response_body() {
+        doReturn(BACKEND_URI_WITH_SECRET).when(httpClientRequest).absoluteURI();
+        httpClientOptions.setKeepAlive(true);
+        var clientResponse = givenMockedUpstreamResponse();
+        whenUpstreamResponseIsHandled(clientResponse, unused -> {}, unused -> {});
+
+        var logged = logsOf(HttpConnection.class, () -> captureChunkHandler(clientResponse).handle(Buffer.buffer("dropped")));
+
+        assertThat(logged)
+            .filteredOn(event -> event.getLevel() == Level.WARN)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains(MASKED_BACKEND_URI)
+            .doesNotContain(BACKEND_SECRET);
     }
 
     static Stream<Arguments> failuresLeavingNothingToDrain() {
@@ -1071,6 +1138,19 @@ public class HttpConnectionTest {
         ArgumentCaptor<io.vertx.core.Handler<Throwable>> exceptionHandler = ArgumentCaptor.captor();
         verify(clientResponse).exceptionHandler(exceptionHandler.capture());
         return exceptionHandler.getValue();
+    }
+
+    private static List<ILoggingEvent> logsOf(Class<?> loggerClass, Runnable action) {
+        var logger = (Logger) LoggerFactory.getLogger(loggerClass);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list;
     }
 
     private int getAvailablePort() {

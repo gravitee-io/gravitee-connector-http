@@ -290,11 +290,14 @@ public class HttpConnection<T extends HttpResponse> extends AbstractHttpConnecti
                     // and charge that pause to the drain's unpaused budget.
                     drain.awaitQuiescence(vertxContext, () -> endUpstreamResponseAfterClose(clientResponse, tracker));
                 } else {
+                    // Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request
+                    // timeout reaches this handler today. Its message holds the request target, query included: it is masked
+                    // anyway so that a timeout armed during the body would not leak it.
                     LOGGER.error(
                         "Unexpected error while handling backend response for request {} {} - {}",
                         httpClientRequest.getMethod(),
-                        httpClientRequest.absoluteURI(),
-                        throwable.getMessage()
+                        LoggableUri.of(httpClientRequest.absoluteURI()),
+                        LoggableUri.sanitizeUrisIn(throwable.getMessage())
                     );
                     endUpstreamResponseAfterClose(clientResponse, tracker);
                 }
@@ -333,7 +336,7 @@ public class HttpConnection<T extends HttpResponse> extends AbstractHttpConnecti
             LOGGER.warn(
                 "Discarding upstream response body for request {} {} - no downstream body handler is registered",
                 httpClientRequest.getMethod(),
-                httpClientRequest.absoluteURI()
+                LoggableUri.of(httpClientRequest.absoluteURI())
             );
         }
     }
@@ -392,7 +395,7 @@ public class HttpConnection<T extends HttpResponse> extends AbstractHttpConnecti
             LOGGER.debug(
                 "Cancelling upstream request {} {} - the request is reset and the downstream stops receiving the response body",
                 httpClientRequest.getMethod(),
-                httpClientRequest.absoluteURI()
+                LoggableUri.of(httpClientRequest.absoluteURI())
             );
             this.httpClientRequest.reset();
         }

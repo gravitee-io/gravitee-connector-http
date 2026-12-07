@@ -264,11 +264,14 @@ public class HttpConnection<T extends HttpResponse> extends AbstractHttpConnecti
             });
 
             clientResponse.exceptionHandler(throwable -> {
+                // Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request
+                // timeout reaches this handler today. Its message holds the request target, query included: it is masked
+                // anyway so that a timeout armed during the body would not leak it.
                 LOGGER.error(
                     "Unexpected error while handling backend response for request {} {} - {}",
                     httpClientRequest.getMethod(),
-                    httpClientRequest.absoluteURI(),
-                    throwable.getMessage()
+                    LoggableUri.of(httpClientRequest.absoluteURI()),
+                    LoggableUri.sanitizeUrisIn(throwable.getMessage())
                 );
 
                 if (response.endHandler() != null) {

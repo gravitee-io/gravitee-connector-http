@@ -27,6 +27,10 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.common.component.Lifecycle;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.connector.http.endpoint.HttpClientOptions;
@@ -44,13 +48,18 @@ import io.gravitee.node.opentelemetry.tracer.noop.NoOpTracer;
 import io.gravitee.reporter.api.http.Metrics;
 import io.vertx.core.Context;
 import io.vertx.core.Future;
+import io.vertx.core.Handler;
+import io.vertx.core.MultiMap;
 import io.vertx.core.Promise;
 import io.vertx.core.buffer.Buffer;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.HttpClientRequest;
+import io.vertx.core.http.HttpClientResponse;
 import io.vertx.core.http.HttpVersion;
+import io.vertx.core.impl.NoStackTraceTimeoutException;
 import java.io.IOException;
 import java.net.ServerSocket;
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiConsumer;
 import org.junit.jupiter.api.BeforeEach;
@@ -58,9 +67,11 @@ import org.junit.jupiter.api.DisplayNameGeneration;
 import org.junit.jupiter.api.DisplayNameGenerator;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 /**
  * @author Yann TAVERNIER (yann.tavernier at graviteesource.com)
@@ -78,6 +89,11 @@ public class HttpConnectionTest {
     public static final String TRACEPARENT_HEADER = "traceparent";
     public static final String TRACEPARENT_HEADER_VALUE = "traceparent-value";
     protected static final String BROTLI = "br";
+    private static final String BACKEND_SECRET = "s3cr3t-api-key";
+    private static final String BACKEND_URI_WITH_SECRET = "https://backend.example.com/orders?api-key=" + BACKEND_SECRET;
+    private static final String MASKED_BACKEND_URI = "https://backend.example.com/orders?api-key=***";
+    private static final String TIMEOUT_MESSAGE_WITH_SECRET =
+        "The timeout period of 10000ms has been exceeded while executing GET /orders?api-key=" + BACKEND_SECRET + " for server h:443";
 
     private HttpConnection<HttpResponse> cut;
 
@@ -325,6 +341,69 @@ public class HttpConnectionTest {
 
         assertThat(requestMetrics.getMessage())
             .isEqualTo("The timeout period of 10000ms has been exceeded while executing GET /late for server example.com:" + port);
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_backend_uri_when_logging_an_upstream_response_failure() {
+        doReturn(BACKEND_URI_WITH_SECRET).when(httpClientRequest).absoluteURI();
+        var clientResponse = mock(HttpClientResponse.class);
+        when(clientResponse.headers()).thenReturn(MultiMap.caseInsensitiveMultiMap());
+        cut.connect(context, client, getAvailablePort(), "host", "/", unused -> {}, unused -> {});
+        cut.handleUpstreamResponse(context, Future.succeededFuture(clientResponse), unused -> {}, null);
+
+        var logged = logsOf(
+            HttpConnection.class,
+            () -> captureExceptionHandler(clientResponse).handle(new RuntimeException("unparsable upstream response framing"))
+        );
+
+        assertThat(logged)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .singleElement()
+            .extracting(ILoggingEvent::getFormattedMessage)
+            .asString()
+            .contains(MASKED_BACKEND_URI)
+            .doesNotContain(BACKEND_SECRET);
+    }
+
+    @Test
+    void should_mask_the_query_values_of_the_request_target_when_logging_an_upstream_response_timeout() {
+        doReturn(BACKEND_URI_WITH_SECRET).when(httpClientRequest).absoluteURI();
+        var clientResponse = mock(HttpClientResponse.class);
+        when(clientResponse.headers()).thenReturn(MultiMap.caseInsensitiveMultiMap());
+        cut.connect(context, client, getAvailablePort(), "host", "/", unused -> {}, unused -> {});
+        cut.handleUpstreamResponse(context, Future.succeededFuture(clientResponse), unused -> {}, null);
+
+        var logged = logsOf(
+            HttpConnection.class,
+            () -> captureExceptionHandler(clientResponse).handle(new NoStackTraceTimeoutException(TIMEOUT_MESSAGE_WITH_SECRET))
+        );
+
+        assertThat(logged)
+            .filteredOn(event -> event.getLevel() == Level.ERROR)
+            .singleElement()
+            .satisfies(event -> {
+                assertThat(event.getFormattedMessage()).contains("GET /orders?api-key=*** for server h:443").doesNotContain(BACKEND_SECRET);
+                assertThat(event.getThrowableProxy()).isNull();
+            });
+    }
+
+    private static Handler<Throwable> captureExceptionHandler(HttpClientResponse clientResponse) {
+        ArgumentCaptor<Handler<Throwable>> exceptionHandler = ArgumentCaptor.captor();
+        verify(clientResponse).exceptionHandler(exceptionHandler.capture());
+        return exceptionHandler.getValue();
+    }
+
+    private static List<ILoggingEvent> logsOf(Class<?> loggerClass, Runnable action) {
+        var logger = (Logger) LoggerFactory.getLogger(loggerClass);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            action.run();
+        } finally {
+            logger.detachAppender(appender);
+        }
+        return appender.list;
     }
 
     private int getAvailablePort() {

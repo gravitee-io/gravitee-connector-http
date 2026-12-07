@@ -211,7 +211,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
         try {
             target = new URL(null, endpoint.target(), URL_HANDLER);
         } catch (MalformedURLException e) {
-            throw new EndpointException("Endpoint target is not valid " + endpoint.target());
+            throw new EndpointException("Endpoint target is not valid " + LoggableUri.sanitize(endpoint.target()));
         }
 
         // Configure proxy
@@ -346,12 +346,17 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
         LOGGER.debug(
             "Shutdown of HTTP Client for endpoint[{}] target[{}] requests[{}]",
             endpoint.name(),
-            endpoint.target(),
+            LoggableUri.of(endpoint.target()),
             requestTracker.get()
         );
 
         if (requestTracker.get() > 0) {
-            LOGGER.warn("Cancel requests[{}] for endpoint[{}] target[{}]", requestTracker.get(), endpoint.name(), endpoint.target());
+            LOGGER.warn(
+                "Cancel requests[{}] for endpoint[{}] target[{}]",
+                requestTracker.get(),
+                endpoint.name(),
+                LoggableUri.of(endpoint.target())
+            );
         }
 
         httpClients
@@ -448,7 +453,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
                 "A service endpoint (name[{}] type[{}] target[{}]) requires a system proxy to be defined but some configurations are missing or not well defined: {}",
                 endpoint.name(),
                 endpoint.type(),
-                endpoint.target(),
+                LoggableUri.of(endpoint.target()),
                 e.getMessage()
             );
             LOGGER.warn("Ignoring system proxy");

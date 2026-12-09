@@ -1,3 +1,10 @@
+## [6.0.8](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.7...6.0.8) (2026-12-09)
+
+
+### Bug Fixes
+
+* keep the query string out of the backend URI in log lines ([8c89f6c](https://github.com/gravitee-io/gravitee-connector-http/commit/8c89f6c7fe70fe6fd05abfd77c40996587a10efa))
+
 ## [6.0.7](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.6...6.0.7) (2026-11-27)
 
 

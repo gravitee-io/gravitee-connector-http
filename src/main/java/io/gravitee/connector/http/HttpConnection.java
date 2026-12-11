@@ -264,15 +264,27 @@ public class HttpConnection<T extends HttpResponse> extends AbstractHttpConnecti
             });
 
             clientResponse.exceptionHandler(throwable -> {
-                // Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request
-                // timeout reaches this handler today. Its message holds the request target, query included: it is masked
-                // anyway so that a timeout armed during the body would not leak it.
-                LOGGER.error(
-                    "Unexpected error while handling backend response for request {} {} - {}",
-                    httpClientRequest.getMethod(),
-                    LoggableUri.of(httpClientRequest.absoluteURI()),
-                    LoggableUri.sanitizeUrisIn(throwable.getMessage())
-                );
+                if (isCanceled()) {
+                    // The reset is the one cancel() asked for, e.g. because the client left while the body was streaming
+                    // Over HTTP/1.1, Vert.x reports it a second time when the connection closes
+                    clientResponse.exceptionHandler(null);
+                    LOGGER.debug(
+                        "Backend response of request {} {} ended by its cancellation - {}",
+                        httpClientRequest.getMethod(),
+                        LoggableUri.of(httpClientRequest.absoluteURI()),
+                        LoggableUri.sanitizeUrisIn(throwable.getMessage())
+                    );
+                } else {
+                    // Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request
+                    // timeout reaches this handler today. Its message holds the request target, query included: it is masked
+                    // anyway so that a timeout armed during the body would not leak it.
+                    LOGGER.error(
+                        "Unexpected error while handling backend response for request {} {} - {}",
+                        httpClientRequest.getMethod(),
+                        LoggableUri.of(httpClientRequest.absoluteURI()),
+                        LoggableUri.sanitizeUrisIn(throwable.getMessage())
+                    );
+                }
 
                 if (response.endHandler() != null) {
                     response.endHandler().handle(null);

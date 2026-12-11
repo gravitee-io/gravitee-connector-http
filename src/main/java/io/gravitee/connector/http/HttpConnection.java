@@ -289,6 +289,17 @@ public class HttpConnection<T extends HttpResponse> extends AbstractHttpConnecti
                     // No resume() here: it would override a pause the downstream set on purpose
                     // and charge that pause to the drain's unpaused budget.
                     drain.awaitQuiescence(vertxContext, () -> endUpstreamResponseAfterClose(clientResponse, tracker));
+                } else if (isCanceled()) {
+                    // The reset is the one cancel() asked for, e.g. because the client left while the body was streaming
+                    // Over HTTP/1.1, Vert.x reports it a second time when the connection closes
+                    clientResponse.exceptionHandler(null);
+                    LOGGER.debug(
+                        "Backend response of request {} {} ended by its cancellation - {}",
+                        httpClientRequest.getMethod(),
+                        LoggableUri.of(httpClientRequest.absoluteURI()),
+                        LoggableUri.sanitizeUrisIn(throwable.getMessage())
+                    );
+                    endUpstreamResponseAfterClose(clientResponse, tracker);
                 } else {
                     // Defence in depth: Vert.x cancels the request timeout once the response head arrives, so no request
                     // timeout reaches this handler today. Its message holds the request target, query included: it is masked

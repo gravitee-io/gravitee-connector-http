@@ -20,6 +20,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import io.gravitee.common.http.HttpMethod;
 import io.gravitee.connector.http.endpoint.HttpClientOptions;
 import io.gravitee.connector.http.endpoint.HttpEndpoint;
@@ -56,6 +60,7 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayNameGeneration(DisplayNameGenerator.ReplaceUnderscores.class)
@@ -511,6 +516,29 @@ public class HttpConnectionResponseStreamingTest {
 
         assertThat(exchange.receivedBody()).isEqualTo(BODY_FIRST_PART);
         assertThat(exchange.endSignals()).isZero();
+    }
+
+    @Test
+    void should_not_log_an_error_when_the_connection_is_canceled_mid_response() throws Exception {
+        NetServer trickleUpstream = givenAnUpstreamThatSendsHalfTheDeclaredBodyAndStaysOpen();
+        var logger = (Logger) LoggerFactory.getLogger(HttpConnection.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        var level = logger.getLevel();
+        logger.setLevel(Level.DEBUG);
+
+        try {
+            whenTheConnectionIsCanceledMidResponse(trickleUpstream);
+        } finally {
+            logger.setLevel(level);
+            logger.detachAppender(appender);
+        }
+
+        assertThat(appender.list).noneMatch(event -> event.getLevel().isGreaterOrEqual(Level.ERROR));
+        assertThat(appender.list)
+            .filteredOn(event -> event.getFormattedMessage().contains("ended by its cancellation"))
+            .hasSize(1);
     }
 
     private NetServer givenAnUpstreamThatSendsHalfTheDeclaredBodyAndStaysOpen() throws Exception {

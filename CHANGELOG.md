@@ -1,3 +1,10 @@
+## [6.0.9](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.8...6.0.9) (2026-12-11)
+
+
+### Bug Fixes
+
+* do not log the reset caused by a cancel as an unexpected error ([3666f42](https://github.com/gravitee-io/gravitee-connector-http/commit/3666f42204bc9edb5de68aa2be6fb59c7a81b1a4))
+
 ## [6.0.8](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.7...6.0.8) (2026-12-09)
 
 

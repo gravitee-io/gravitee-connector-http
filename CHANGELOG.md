@@ -1,3 +1,22 @@
+# [7.0.0-alpha.1](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.9...7.0.0-alpha.1) (2026-12-11)
+
+
+### Features
+
+* **deps:** upgrade to gravitee-bom and gravitee-node 10.0.0 ([ff8f494](https://github.com/gravitee-io/gravitee-connector-http/commit/ff8f49417af3207732b741881aacf25dbbe0169e))
+* **java:** upgrade gravitee-parent to 25.1.2 ([657efd3](https://github.com/gravitee-io/gravitee-connector-http/commit/657efd398263f00ee2841f4f92eb31fce0527b67))
+
+
+### BREAKING CHANGES
+
+* **java:** requires Java 25.
+
+https://gravitee.atlassian.net/browse/APIM-15551
+* **deps:** requires Vert.x 5.2 (gravitee-bom 10, gravitee-node 10, Spring 7.1).
+APIM 4.12 to 4.14 (Vert.x 5.0) must stay on the 6.0.x line.
+
+https://gravitee.atlassian.net/browse/APIM-15551
+
 ## [6.0.9](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.8...6.0.9) (2026-12-11)
 
 

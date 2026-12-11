@@ -29,7 +29,7 @@
 
     <groupId>io.gravitee.connector</groupId>
     <artifactId>gravitee-connector-http</artifactId>
-    <version>5.0.14</version>
+    <version>5.0.15</version>
 
     <name>Gravitee.io - Connector - HTTP</name>
 

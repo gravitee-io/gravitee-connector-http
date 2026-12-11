@@ -17,7 +17,7 @@ The HTTP connector implements the SME Connector API in order to provide native i
 |===
 | Plugin version | APIM             | Java version
 
-| 7.x            | 4.15.x to latest | 21
+| 7.x            | 4.15.x to latest | 25
 | 6.x            | 4.12.x to 4.14.x | 21
 | 5.x            | 4.6.x to 4.11.x  | 17
 | 4.x            | 4.4.x to 4.5.x   | 17

@@ -55,6 +55,8 @@ import io.vertx.core.net.ProxyOptions;
 import io.vertx.core.net.ProxyType;
 import io.vertx.core.net.TrustOptions;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
@@ -75,6 +77,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
     private final Logger LOGGER = NodeLoggerFactory.getLogger(AbstractConnector.class);
 
     private static final String URI_PARAM_SEPARATOR = "&";
+    private static final String PLACEHOLDER_ORIGIN = "http://localhost:80";
     private static final char URI_PARAM_SEPARATOR_CHAR = '&';
     private static final char URI_PARAM_VALUE_SEPARATOR_CHAR = '=';
     private static final char URI_QUERY_DELIMITER_CHAR = '?';
@@ -115,6 +118,19 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
 
     private final AtomicInteger requestTracker = new AtomicInteger(0);
 
+    /**
+     * The WebSocket client parses the target on its own and then behind the scheme, host and port, which can give a
+     * different authority or path, so both forms have to be valid.
+     */
+    private static void checkWebSocketTarget(String target) {
+        try {
+            new URI(target);
+            new URI(PLACEHOLDER_ORIGIN + target);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid WebSocket target: " + e.getReason() + " (index " + e.getIndex() + ")");
+        }
+    }
+
     @Override
     public void request(ExecutionContext context, ProxyRequest request, Handler<Connection> connectionHandler) {
         // For Vertx HTTP client query parameters have to be passed along the URI
@@ -145,7 +161,11 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
             // Create the connector to the upstream
             final AbstractHttpConnection<HttpEndpoint> connection = create(request);
 
-            if (connection instanceof WebSocketConnection) {
+            if (connection instanceof WebSocketConnection webSocketConnection) {
+                final String target = (url.getQuery() == null) ? url.getPath() : url.getPath() + URI_QUERY_DELIMITER_CHAR + url.getQuery();
+                checkWebSocketTarget(target);
+                webSocketConnection.checkHeaders();
+
                 final WebSocketClient webSocketClient = webSocketClients.computeIfAbsent(Thread.currentThread(), thread ->
                     newWebSocketClient()
                 );
@@ -157,7 +177,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
                     webSocketClient,
                     port,
                     url.getHost(),
-                    (url.getQuery() == null) ? url.getPath() : url.getPath() + URI_QUERY_DELIMITER_CHAR + url.getQuery(),
+                    target,
                     connect -> connectionHandler.handle(connection),
                     result -> requestTracker.decrementAndGet()
                 );

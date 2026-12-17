@@ -16,6 +16,7 @@
 package io.gravitee.connector.http.ws;
 
 import io.gravitee.common.http.HttpStatusCode;
+import io.gravitee.connector.api.Connection;
 import io.gravitee.connector.api.response.StatusResponse;
 import io.gravitee.connector.http.AbstractHttpConnection;
 import io.gravitee.connector.http.endpoint.HttpEndpoint;
@@ -25,13 +26,18 @@ import io.gravitee.gateway.api.handler.Handler;
 import io.gravitee.gateway.api.proxy.ProxyRequest;
 import io.gravitee.gateway.api.proxy.ws.WebSocketProxyRequest;
 import io.gravitee.gateway.api.stream.WriteStream;
+import io.netty.handler.codec.http.DefaultHttpHeaders;
 import io.netty.handler.codec.http.HttpHeaderNames;
+import io.netty.util.AsciiString;
 import io.vertx.core.http.HttpClient;
 import io.vertx.core.http.UpgradeRejectedException;
+import io.vertx.core.http.WebSocket;
 import io.vertx.core.http.WebSocketConnectOptions;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * @author David BRASSELY (david.brassely at graviteesource.com)
@@ -61,9 +67,36 @@ public class WebSocketConnection extends AbstractHttpConnection<HttpEndpoint> {
 
     private final WebSocketProxyRequest wsProxyRequest;
 
+    /** The upstream WebSocket, until the connection has been handed over to the gateway. */
+    private volatile WebSocket pendingUpstream;
+
     public WebSocketConnection(HttpEndpoint endpoint, ProxyRequest request) {
         super(endpoint);
         this.wsProxyRequest = (WebSocketProxyRequest) request;
+    }
+
+    /**
+     * Applies the checks that the handshake makes on the name and value of each relayed header.
+     *
+     * @throws IllegalArgumentException if one is not valid
+     */
+    public void checkHeaders() {
+        final DefaultHttpHeaders handshakeHeaders = new DefaultHttpHeaders();
+        try {
+            wsProxyRequest
+                .headers()
+                .forEach(header -> {
+                    if (!isHopHeader(header.getKey())) {
+                        handshakeHeaders.add(header.getKey(), header.getValue());
+                    }
+                });
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("Invalid WebSocket headers");
+        }
+    }
+
+    private static boolean isHopHeader(String name) {
+        return WS_HOP_HEADERS.stream().anyMatch(hopHeader -> AsciiString.contentEqualsIgnoreCase(hopHeader, name));
     }
 
     @Override
@@ -76,6 +109,13 @@ public class WebSocketConnection extends AbstractHttpConnection<HttpEndpoint> {
         Handler<Void> connectionHandler,
         Handler<Void> tracker
     ) {
+        final AtomicBoolean released = new AtomicBoolean();
+        final Handler<Void> releaseOnce = v -> {
+            if (released.compareAndSet(false, true)) {
+                tracker.handle(null);
+            }
+        };
+
         // Remove hop-by-hop headers.
         for (CharSequence header : WS_HOP_HEADERS) {
             wsProxyRequest.headers().remove(header);
@@ -94,11 +134,13 @@ public class WebSocketConnection extends AbstractHttpConnection<HttpEndpoint> {
             options,
             event -> {
                 if (event.succeeded()) {
+                    pendingUpstream = event.result();
                     event.result().pause();
                     // The client -> gateway connection must be upgraded now that the one between gateway -> upstream
                     // has been accepted
-                    wsProxyRequest
-                        .upgrade()
+                    CompletableFuture
+                        .completedFuture(null)
+                        .thenCompose(v -> wsProxyRequest.upgrade())
                         .thenAccept(webSocketProxyRequest -> {
                             // From server to client
                             wsProxyRequest.frameHandler(frame -> {
@@ -152,7 +194,7 @@ public class WebSocketConnection extends AbstractHttpConnection<HttpEndpoint> {
                                 .result()
                                 .closeHandler(event1 -> {
                                     wsProxyRequest.close();
-                                    tracker.handle(null);
+                                    releaseOnce.handle(null);
                                 });
 
                             event
@@ -160,15 +202,23 @@ public class WebSocketConnection extends AbstractHttpConnection<HttpEndpoint> {
                                 .exceptionHandler(throwable -> {
                                     wsProxyRequest.reject(HttpStatusCode.BAD_REQUEST_400);
                                     sendToClient(new StatusResponse(HttpStatusCode.BAD_REQUEST_400));
-                                    tracker.handle(null);
+                                    releaseOnce.handle(null);
                                 });
 
                             connectionHandler.handle(null);
+                            pendingUpstream = null;
 
                             // Tell the reactor that the request has been handled by the HTTP client
                             sendToClient(new SwitchProtocolProxyResponse());
 
                             event.result().resume();
+                        })
+                        .exceptionally(throwable -> {
+                            // The upstream WebSocket is kept only for a client that is connected to it.
+                            event.result().close();
+                            wsProxyRequest.close();
+                            releaseOnce.handle(null);
+                            return null;
                         });
                 } else {
                     connectionHandler.handle(null);
@@ -181,10 +231,23 @@ public class WebSocketConnection extends AbstractHttpConnection<HttpEndpoint> {
                         sendToClient(new StatusResponse(HttpStatusCode.BAD_GATEWAY_502));
                     }
 
-                    tracker.handle(null);
+                    releaseOnce.handle(null);
                 }
             }
         );
+    }
+
+    /**
+     * Closes the upstream WebSocket when the gateway gives up while the connection is being handed over. From then on,
+     * each side closes the other one.
+     */
+    @Override
+    public Connection cancel() {
+        final WebSocket upstream = pendingUpstream;
+        if (upstream != null) {
+            upstream.close();
+        }
+        return this;
     }
 
     @Override

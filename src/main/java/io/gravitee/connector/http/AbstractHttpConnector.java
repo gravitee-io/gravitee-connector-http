@@ -30,6 +30,7 @@ import io.gravitee.connector.http.endpoint.pem.PEMKeyStore;
 import io.gravitee.connector.http.endpoint.pem.PEMTrustStore;
 import io.gravitee.connector.http.endpoint.pkcs12.PKCS12KeyStore;
 import io.gravitee.connector.http.endpoint.pkcs12.PKCS12TrustStore;
+import io.gravitee.connector.http.ws.WebSocketConnection;
 import io.gravitee.gateway.api.ExecutionContext;
 import io.gravitee.gateway.api.handler.Handler;
 import io.gravitee.gateway.api.proxy.ProxyRequest;
@@ -47,6 +48,8 @@ import io.vertx.core.net.PfxOptions;
 import io.vertx.core.net.ProxyOptions;
 import io.vertx.core.net.ProxyType;
 import java.net.MalformedURLException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.net.URL;
 import java.net.URLConnection;
 import java.net.URLStreamHandler;
@@ -69,6 +72,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
     private final Logger LOGGER = LoggerFactory.getLogger(AbstractConnector.class);
 
     private static final String URI_PARAM_SEPARATOR = "&";
+    private static final String PLACEHOLDER_ORIGIN = "http://localhost:80";
     private static final char URI_PARAM_SEPARATOR_CHAR = '&';
     private static final char URI_PARAM_VALUE_SEPARATOR_CHAR = '=';
     private static final char URI_QUERY_DELIMITER_CHAR = '?';
@@ -101,6 +105,19 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
     protected final Map<Thread, HttpClient> httpClients = new ConcurrentHashMap<>();
 
     private final AtomicInteger requestTracker = new AtomicInteger(0);
+
+    /**
+     * The WebSocket client parses the target on its own and then behind the scheme, host and port, which can give a
+     * different authority or path, so both forms have to be valid.
+     */
+    private static void checkWebSocketTarget(String target) {
+        try {
+            new URI(target);
+            new URI(PLACEHOLDER_ORIGIN + target);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid WebSocket target: " + e.getReason() + " (index " + e.getIndex() + ")");
+        }
+    }
 
     @Override
     public void request(ExecutionContext context, ProxyRequest request, Handler<Connection> connectionHandler) {
@@ -135,6 +152,13 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
             // Grab an instance of the HTTP client
             final HttpClient client = httpClients.computeIfAbsent(Thread.currentThread(), createHttpClient());
 
+            final String target = (url.getQuery() == null) ? url.getPath() : url.getPath() + URI_QUERY_DELIMITER_CHAR + url.getQuery();
+
+            if (connection instanceof WebSocketConnection webSocketConnection) {
+                checkWebSocketTarget(target);
+                webSocketConnection.checkHeaders();
+            }
+
             requestTracker.incrementAndGet();
 
             // Connect to the upstream
@@ -143,7 +167,7 @@ public abstract class AbstractHttpConnector<E extends HttpEndpoint> extends Abst
                 client,
                 port,
                 url.getHost(),
-                (url.getQuery() == null) ? url.getPath() : url.getPath() + URI_QUERY_DELIMITER_CHAR + url.getQuery(),
+                target,
                 connect -> connectionHandler.handle(connection),
                 result -> requestTracker.decrementAndGet()
             );

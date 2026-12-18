@@ -1,3 +1,10 @@
+## [5.0.16](https://github.com/gravitee-io/gravitee-connector-http/compare/5.0.15...5.0.16) (2026-12-18)
+
+
+### Bug Fixes
+
+* **websocket:** tie the upstream WebSocket to the client upgrade ([bfdce95](https://github.com/gravitee-io/gravitee-connector-http/commit/bfdce9504a0c9223d2fab0f1dc45ceadd63140a6))
+
 ## [5.0.15](https://github.com/gravitee-io/gravitee-connector-http/compare/5.0.14...5.0.15) (2026-12-11)
 
 

@@ -1,3 +1,10 @@
+# [7.0.0-alpha.2](https://github.com/gravitee-io/gravitee-connector-http/compare/7.0.0-alpha.1...7.0.0-alpha.2) (2026-12-18)
+
+
+### Bug Fixes
+
+* **websocket:** tie the upstream WebSocket to the client upgrade ([85d2d9d](https://github.com/gravitee-io/gravitee-connector-http/commit/85d2d9d6dc95c9cbb9cd2278c29245683b23efa3))
+
 # [7.0.0-alpha.1](https://github.com/gravitee-io/gravitee-connector-http/compare/6.0.9...7.0.0-alpha.1) (2026-12-11)
 
 
